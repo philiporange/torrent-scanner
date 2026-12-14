@@ -1,321 +1,130 @@
 # torrent_scanner
 
-A fast, local utility to index .torrent files and match them against on-disk folders/files. It provides both a high-level API for library use and a comprehensive command-line interface.
+A local utility to index `.torrent` files and match them against on-disk folders and files. It provides both a high-level Python API and a command-line interface.
 
 ## Features
 
-- **High-level Python API** - Clean TorrentScanner class for library integration
-- **Improved CLI** - Intuitive commands with consistent naming and clear help
-- **Fast torrent parsing** - Precise info dictionary hashing (SHA-1) per BEP-3
-- **SQLite database** - Persistent storage with Peewee ORM
-- **Redis indexing** - Fast lookups using embedded Redis (redislite)
-- **Intelligent matching** - Multi-file and single-file torrent detection
-- **Safe scanning** - Skips symlinks, handles permission errors gracefully
-- **Multiple export formats** - JSON, JSONL, CSV output options
+- **High-level Python API** - `TorrentScanner` class and convenience functions for library integration
+- **Command-line interface** - Subcommands for indexing, matching, querying, listing, stats, export, and reset
+- **BEP-3 torrent parsing** - Computes canonical SHA-1 info hashes directly from the bencoded `info` dictionary byte span
+- **SQLite persistence** - Stores torrents, per-file entries, and matches via Peewee ORM
+- **Embedded Redis indexing** - Uses `redislite` for fast name-hash and file-hash lookups
+- **Single-file and multi-file matching** - Matches directories by name and complete file sets (including merged folders), and root-level single files by name and size
+- **Safe scanning** - Skips symlinks and ignores unreadable paths during filesystem traversal
+- **Multiple output formats** - Supports table, JSON, JSONL, CSV, and info-hash list outputs
 
 ## Installation
+
+Requires Python 3.9+.
+
+Install as a package (exposes the `torrent-scanner` CLI command):
+
+```bash
+pip install -e .
+```
+
+Or install dependencies directly and run via `python torrent_scanner.py`:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-## Requirements
-
-- Python 3.9+
-- Dependencies: `peewee` (SQLite ORM), `redislite` (embedded Redis)
+Core dependencies: `peewee>=3.17.0`, `redislite>=6.0.0`. `requirements.txt` also includes `tqdm>=4.66.0` for optional CLI progress bars.
 
 ## Quick Start
 
-### Library Usage
-
-```python
-from torrent_scanner import TorrentScanner
-
-# Initialize scanner
-scanner = TorrentScanner()
-
-# Index torrent files
-scanner.index_torrents(["/path/to/torrents"])
-
-# Find matching data
-matches = scanner.find_matches(["/path/to/data"])
-
-# Check if a specific torrent is downloaded
-if scanner.is_downloaded("abc123def456"):
-    locations = scanner.get_data_locations("abc123def456")
-    print(f"Found at: {locations}")
-
-# One-liner convenience functions
-from torrent_scanner import quick_check, quick_locate
-
-if quick_check("abc123def456"):
-    print("Downloaded at:", quick_locate("abc123def456"))
-```
-
-### Command Line Usage
+### Command Line
 
 ```bash
-# Index torrent files
-torrent_scanner index /path/to/torrents
+# Index .torrent files
+torrent-scanner index /path/to/torrents
 
-# Find matching data
-torrent_scanner match /path/to/data
+# Find matching on-disk data
+torrent-scanner match /path/to/data
 
 # Full scan (index + match)
-torrent_scanner update /path/to/downloads
+torrent-scanner update /path/to/downloads
 
-# Check if torrent is downloaded
-torrent_scanner check abc123def456
+# Check if a torrent is downloaded (exit code 0 if found, 1 otherwise)
+torrent-scanner check abc123def456789abcdef0123456789abcdef01
 
 # Find where torrent data is stored
-torrent_scanner locate abc123def456
+torrent-scanner locate abc123def456789abcdef0123456789abcdef01
 
 # Show database statistics
-torrent_scanner stats
+torrent-scanner stats
 
-# List torrents
-torrent_scanner list --filter matched
+# List matched torrents
+torrent-scanner list --filter matched
 ```
 
-## API Reference
+If you did not install the package entry point, substitute `python torrent_scanner.py` for `torrent-scanner`.
 
-### TorrentScanner Class
-
-The main API class for torrent scanning operations.
+### Python API
 
 ```python
-from torrent_scanner import TorrentScanner
+from pathlib import Path
+from torrent_scanner import TorrentScanner, quick_check, quick_locate
 
-scanner = TorrentScanner(
-    db_path=None,    # Optional: Custom database path
-    redis_path=None  # Optional: Custom Redis path
-)
+scanner = TorrentScanner()
+
+# Index .torrent files
+scanner.index_torrents([Path("/path/to/torrents")])
+
+# Find matching data
+matches = scanner.find_matches([Path("/path/to/data")])
+
+# Check if a specific torrent is downloaded
+info_hash = "abc123def456789abcdef0123456789abcdef01"
+if scanner.is_downloaded(info_hash):
+    locations = scanner.get_data_locations(info_hash)
+    print(f"Found at: {locations}")
+
+# One-off convenience functions
+if quick_check(info_hash):
+    print("Downloaded at:", quick_locate(info_hash))
 ```
-
-#### Methods
-
-**`index_torrents(directories, quiet=True)`**
-- Index .torrent files from specified directories
-- Returns: `{'processed': int, 'new': int}`
-
-**`find_matches(directories, quiet=True)`**
-- Find downloaded data matching indexed torrents
-- Returns: List of match dictionaries
-
-**`update(directories, quiet=True)`**
-- Perform full scan: index torrents + find matches
-- Returns: `{'indexed': {...}, 'matches': [...], 'match_count': int}`
-
-**`is_downloaded(info_hash)`**
-- Check if a torrent has any data matches
-- Returns: `bool`
-
-**`get_data_locations(info_hash)`**
-- Get filesystem paths where torrent data is located
-- Returns: `List[Path]`
-
-**`get_torrent_info(identifier)`**
-- Get torrent info by info_hash or .torrent file path
-- Returns: `Dict` with torrent metadata or `None`
-
-**`list_torrents(filter_type="all")`**
-- List torrents with optional filtering ("all", "matched", "unmatched")
-- Returns: `List[Dict]`
-
-**`get_statistics()`**
-- Get database statistics
-- Returns: `Dict` with counts and totals
-
-### Convenience Functions
-
-**`quick_check(info_hash, db_path=None)`**
-- Quick check if torrent is downloaded
-- Returns: `bool`
-
-**`quick_locate(info_hash, db_path=None)`**
-- Quick lookup of torrent data locations  
-- Returns: `List[Path]`
-
-**`quick_identify(data_path, db_path=None)`**
-- Quick identification of torrent for a data path
-- Returns: `Dict` with torrent info or `None`
-
-## CLI Reference
-
-The improved CLI provides clear, consistent commands organized into logical groups:
-
-### Indexing Commands
-
-**`index PATHS...`** - Index torrent files into database
-```bash
-torrent_scanner index /torrents /more_torrents
-torrent_scanner index /torrents --quiet
-```
-
-**`match PATHS...`** - Find downloaded data for indexed torrents
-```bash
-torrent_scanner match /downloads /data
-torrent_scanner match /downloads -o matches.jsonl
-```
-
-**`update PATHS...`** - Update database (index + match)
-```bash
-torrent_scanner update /downloads
-torrent_scanner update /downloads -o matches.json --quiet
-```
-
-### Query Commands
-
-**`check TORRENT`** - Check if torrent is downloaded
-```bash
-torrent_scanner check abc123def456789...  # Returns exit code 0/1
-torrent_scanner check /path/to/file.torrent --verbose
-```
-
-**`locate TORRENT`** - Find where torrent data is stored
-```bash
-torrent_scanner locate abc123def456789...
-torrent_scanner locate /path/to/file.torrent --format json
-```
-
-**`identify PATH`** - Identify which torrent a file/folder belongs to
-```bash
-torrent_scanner identify /data/ubuntu-20.04
-torrent_scanner identify /data/movie.mkv --format json
-```
-
-### List Commands
-
-**`list`** - List torrents in database
-```bash
-torrent_scanner list                           # All torrents
-torrent_scanner list --filter matched         # Only matched
-torrent_scanner list --filter unmatched       # Only unmatched
-torrent_scanner list --format json -o out.json
-```
-
-### Database Commands
-
-**`stats`** - Show database statistics
-```bash
-torrent_scanner stats
-torrent_scanner stats --json
-```
-
-**`export`** - Export database contents
-```bash
-torrent_scanner export --format json -o export.json
-torrent_scanner export --format csv -o export.csv --matches-only
-```
-
-**`reset`** - Reset database
-```bash
-torrent_scanner reset --confirm
-```
-
-### Global Options
-
-All commands support these global options:
-- `--db PATH` - Database path (default: `~/.torrent_scanner/torrents.db`)
-- `--redis PATH` - Redis path (default: `~/.torrent_scanner/redis.db`)
 
 ## How It Works
 
-The scanner operates in three phases:
-
-1. **Torrent Parsing**: Decodes bencode files while tracking the byte span of the `info` dictionary to compute canonical SHA-1 info hashes. Extracts torrent name, file lists, total length, and optional metadata.
-
-2. **Database Storage**: Uses Peewee ORM to manage `Torrent`, `TorrentFile`, and `Match` models in SQLite. Defaults to `~/.torrent_scanner/torrents.db`.
-
-3. **Fast Matching**: Maintains Redis lookup sets for quick matching:
-   - `name:<name_hash> -> {info_hash}`
-   - `file:<file_hash> -> {info_hash}` (for file-based matching)
-   - Metadata cache for quick validation
-
-## Output Format
-
-### JSONL Export Format
-
-Each line is a JSON object with core torrent fields and matched paths:
-
-```json
-{
-  "info_hash": "abc123def456...",
-  "torrent_path": "/path/to/file.torrent",
-  "name": "Ubuntu 20.04 LTS",
-  "name_hash": "def456abc123...",
-  "structure_hash": "789abc123def...",
-  "is_multi": true,
-  "total_length": 2147483648,
-  "created_unix": 1700000000,
-  "created_by": "mktorrent 1.1",
-  "comment": "Ubuntu 20.04 LTS Desktop",
-  "matches": ["/data/ubuntu", "/backup/ubuntu"],
-  "first_seen_ts": 1700000001
-}
-```
-
-### API Response Format
-
-API methods return structured dictionaries:
-
-```python
-# get_torrent_info() response
-{
-    'info_hash': 'abc123def456...',
-    'name': 'Ubuntu 20.04 LTS',
-    'total_length': 2147483648,
-    'is_multi': True,
-    'torrent_path': '/path/to/ubuntu.torrent',
-    'matches': ['/data/ubuntu'],
-    'created_unix': 1700000000,
-    'created_by': 'mktorrent 1.1',
-    'comment': 'Ubuntu 20.04 LTS Desktop'
-}
-
-# get_statistics() response
-{
-    'total_torrents': 1250,
-    'matched_torrents': 980,
-    'unmatched_torrents': 270,
-    'total_matches': 1150,
-    'single_file_torrents': 450,
-    'multi_file_torrents': 800,
-    'total_size_bytes': 5497558138880
-}
-```
+1. **Torrent Parsing**: Decodes bencoded `.torrent` files while tracking the byte span of the `info` dictionary to compute the SHA-1 `info_hash`. Extracts the torrent name, SHA-256 `name_hash`, file list, total length, multi-file `structure_hash`, and optional metadata (`creation date`, `created by`, `comment`).
+2. **Database Storage**: Stores `Torrent`, `TorrentFile`, and `Match` records in SQLite (WAL mode) via Peewee ORM. Defaults to `~/.torrent_scanner/torrents.db`.
+3. **Redis Indexing & Matching**: Indexes `name:<name_hash>`, `file:<file_hash>`, `filecount:<info_hash>`, and `info:<info_hash>` in embedded Redis (`~/.torrent_scanner/redis.db`). During matching, directories whose name matches an indexed torrent are checked to verify every expected `(relative_path, size)` file hash is present; root-level files in scan directories are checked against single-file torrents.
 
 ## Project Structure
 
-```
+```text
 ./
-├─ torrent_scanner.py            # Entry script
-├─ torrent_scanner/
-│  ├─ __init__.py                # Package exports + version
-│  ├─ api.py                     # High-level TorrentScanner API
-│  ├─ cli.py                     # Improved CLI commands
-│  ├─ scanner.py                 # Core scanning logic
-│  ├─ torrent.py                 # Torrent parsing
-│  ├─ bencode.py                 # Bencode decoder
-│  ├─ filesystem.py              # File system utilities
-│  └─ models.py                  # Database models
-├─ tests/                        # Test suite
-│  ├─ test_new_api.py           # API and CLI tests
-│  └─ ...
-├─ requirements.txt
-├─ requirements-test.txt
-└─ pytest.ini
+├── torrent_scanner.py            # Standalone CLI entry script
+├── pyproject.toml                # Package metadata and `torrent-scanner` entry point
+├── requirements.txt              # Runtime dependencies
+├── requirements-test.txt         # Test dependencies
+├── example.py                    # End-to-end API and CLI walkthrough
+├── run_tests.py                  # Pytest runner script
+├── torrent_scanner/
+│   ├── __init__.py               # Package exports and version
+│   ├── api.py                    # High-level TorrentScanner API and quick_* helpers
+│   ├── cli.py                    # CLI subcommands and argument parser
+│   ├── scanner.py                # Core indexing and matching orchestration
+│   ├── torrent.py                # Torrent metadata parsing and persistence
+│   ├── bencode.py                # BEP-3 bencode decoder with info-span tracking
+│   ├── filesystem.py             # Directory traversal and hash utilities
+│   └── models.py                 # Peewee ORM models and query helpers
+└── tests/                        # Pytest test suite
 ```
 
 ## Development
 
-Run tests:
+Run the test suite:
+
 ```bash
 ./run_tests.py
 ```
 
-Run specific test file:
+Run a specific test file:
+
 ```bash
 python -m pytest tests/test_new_api.py -v
 ```
 
+See [USAGE.md](USAGE.md) for the complete CLI reference, Python API documentation, output schemas, and troubleshooting.
